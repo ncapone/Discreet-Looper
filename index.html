@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SYNTRX II spring and tape patcher</title>
+<meta name="claude:search" content="A browser tool that turns the stock SYNTRX II 1.05 firmware update file (.syx) into a modified one with a spring reverb mode and a dual-Revox tape loop delay mode, each chosen from a new config menu page. You drop in the original update file, pick the modes, and it checks the file and builds the new one. Styled like a black synth panel with a glowing 16 by 16 LED pin matrix that shows progress. Also called a firmware patcher or SysEx converter.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Archivo+Narrow:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#efefed,#101011);--ink:light-dark(#141414,#ecebe8);--soft:light-dark(#5a5a58,#a3a29e);--card:light-dark(#fff,#1a1a1b);--line:light-dark(#d9d9d5,#2c2c2e);--panel:#18181a;--silk:#f2f2ee;--led:#ff2a1f;--ok:#1f9d55;--bad:#d93a2b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Archivo,system-ui,sans-serif;font-weight:800;line-height:1.05;margin:0}
+.band{padding-block:clamp(28px,4vw,60px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1180px;margin:0 auto}
+button,.btn{font:700 16px Archivo,sans-serif;min-height:44px;padding:10px 20px;border-radius:6px;border:0;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:8px}
+button:focus-visible,.btn:focus-visible,label:focus-within{outline:3px solid var(--led);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#top{background:var(--panel);color:var(--silk);border-bottom:6px solid #000}
+#top .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,5vw,64px);align-items:center}
+#top h1{font-size:clamp(34px,5vw,52px);letter-spacing:-.01em}
+#top p{color:#c4c3be;max-width:34em;margin:14px 0 22px}
+#pick{background:var(--led);color:#fff}
+#pick input{position:absolute;opacity:0;width:1px;height:1px}
+#drop{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+#hint{color:#9d9c97;font-size:14px}
+#box{background:#0b0b0c;border-radius:10px;padding:clamp(14px,2.4vw,22px);box-shadow:inset 0 0 0 1px #2a2a2c,0 18px 40px rgba(0,0,0,.45)}
+#mx{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:clamp(3px,.7vw,7px)}
+#mx i{aspect-ratio:1;border-radius:50%;background:#2a1312;box-shadow:inset 0 1px 1px rgba(0,0,0,.6)}
+#mx i.on{background:var(--led);box-shadow:0 0 8px 1px rgba(255,42,31,.75),inset 0 -1px 2px rgba(0,0,0,.25)}
+#mx i.dim{background:#7a1c16}
+#mxs{display:flex;justify-content:space-between;gap:10px;margin-top:12px;font:600 14px "Archivo Narrow",sans-serif;color:#c4c3be}
+#mxs b{color:var(--silk)}
+#top.over #box{box-shadow:inset 0 0 0 2px var(--led),0 18px 40px rgba(0,0,0,.45)}
+@media(max-width:780px){#top .wrap{grid-template-columns:minmax(0,1fr)}}
+</style>
+<header id="top" class="band">
+  <div class="wrap">
+    <div>
+      <h1>SYNTRX II spring and tape patcher</h1>
+      <p>Turns the stock 1.05 firmware update into one with a spring reverb mode and a dual-Revox tape loop, each switched per patch from a new config page. Everything happens in this page; nothing is uploaded.</p>
+      <div id="drop">
+        <label class="btn" id="pick">Choose syntrx2_105.syx<input id="file" type="file" accept=".syx,application/octet-stream"></label>
+        <span id="hint">or drop it on this panel</span>
+      </div>
+    </div>
+    <div id="box" aria-live="polite">
+      <div id="mx" role="img" aria-label="LED matrix status display"></div>
+      <div id="mxs"><b id="st1">Waiting for the 1.05 file</b><span id="st2">fw 1.05</span></div>
+    </div>
+  </div>
+</header>
+
+<style>
+#modes h2,#how h2,#feat h2{font-size:clamp(26px,3vw,34px);margin-bottom:8px}
+.lede{color:var(--soft);margin:0 0 20px;max-width:46em}
+#cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.mode{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;align-items:start;background:var(--card);border:2px solid var(--line);border-radius:10px;padding:18px 20px;cursor:pointer}
+.mode:has(input:checked){border-color:var(--led)}
+.mode input{width:24px;height:24px;margin:2px 0 0;accent-color:var(--led)}
+.mode h3{font-size:21px;display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.mode h3 small{font:600 14px "Archivo Narrow",sans-serif;color:var(--soft)}
+.mode p{margin:6px 0 0;color:var(--soft);font-size:15px}
+#act{margin-top:20px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+#go{background:var(--ink);color:var(--bg)}
+#go:disabled{opacity:.35;cursor:not-allowed}
+#save,#links a{background:var(--ok);color:#fff}
+#msg{color:var(--soft)}
+#msg.bad{color:var(--bad)}
+@media(max-width:700px){#cards{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section id="modes" class="band">
+  <div class="wrap">
+    <h2>Pick the modes</h2>
+    <p class="lede">Each one adds its own config page and is off in every patch until you switch it on there. The stock hall reverb and stock delays stay available.</p>
+    <div id="cards">
+      <label class="mode"><input type="checkbox" id="optS" checked><span><h3>Spring reverb <small>reverb side</small></h3><p>Dispersive spring-tank model with the classic “boing” chirps. Page REVT: HALL or SPRG.</p></span></label>
+      <label class="mode"><input type="checkbox" id="optR" checked><span><h3>Dual-Revox tape loop <small>delay side</small></h3><p>Long two-deck tape loop that wears down a little each pass, Frippertronics style. Page DLYT: STCK or RVOX.</p></span></label>
+    </div>
+    <div id="act">
+      <button id="go" disabled>Build firmware</button>
+      <button id="save" hidden>Save .syx</button>
+      <span id="links" hidden></span>
+      <span id="msg">Load the stock 1.05 update file first.</span>
+    </div>
+  </div>
+</section>
+
+<style>
+#how{background:var(--card);border-block:1px solid var(--line)}
+#how .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,5vw,64px)}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.steps li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;align-items:start}
+.steps b{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:var(--panel);color:var(--silk);font:800 19px Archivo,sans-serif;box-shadow:inset 0 0 0 2px var(--led)}
+.note{color:var(--soft);font-size:14px;margin-top:16px}
+@media(max-width:760px){#how .wrap{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section id="how" class="band">
+  <div class="wrap">
+    <div>
+      <h2>Installing</h2>
+      <ol class="steps">
+        <li><b>1</b><span>Power the SYNTRX II off and connect it to your MIDI interface.</span></li>
+        <li><b>2</b><span>Hold <strong>REC/CLEAR</strong> and <strong>GATE/SEQ</strong> while powering on. The matrix shows the update screen.</span></li>
+        <li><b>3</b><span>Send the built .syx with a SysEx tool such as MIDI-OX or SysEx Librarian. It takes a couple of minutes.</span></li>
+        <li><b>4</b><span>Restart. The version still reads 0.05.</span></li>
+      </ol>
+    </div>
+    <div>
+      <h2>Going back</h2>
+      <p>Send your original syntrx2_105.syx the same way. The update never touches the bootloader, so the REC/CLEAR + GATE/SEQ start-up stays available.</p>
+      <p class="note">Unofficial modification, not from the instrument’s maker. Both modes have been tested on hardware and in an ARM emulator. The page only accepts the exact stock 1.05 file and checks every byte it builds against emulator-verified results.</p>
+    </div>
+  </div>
+</section>
+
+<style>
+.fgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:16px}
+.fc{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px 20px}
+.fc h3{font-size:20px;margin:0 0 8px;display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.fc h3 small{font:600 14px "Archivo Narrow",sans-serif;color:var(--soft);white-space:nowrap}
+.fc ul{margin:0;padding-left:1.1em}
+.fc li{margin-bottom:6px;font-size:15px}
+</style>
+<section id="feat" class="band">
+  <div class="wrap">
+    <h2>What the modes do</h2>
+    <p class="lede">Config pages open with SHIFT + &lt; PATCH; the left encoder moves between pages and the right one changes the value. The new settings are saved with each patch, and existing patches start on the stock effects.</p>
+    <div class="fgrid">
+      <div class="fc"><h3>Spring reverb <small>page REVT, after REVF</small></h3><ul>
+        <li><strong>HALL</strong> keeps the stock reverb (TAPE or BBD), <strong>SPRG</strong> switches to the spring</li>
+        <li><strong>TIME:</strong> spring length</li>
+        <li><strong>FEEDBACK:</strong> decay, about 0.2 to 6 s; never self-oscillates</li>
+        <li>Mono on both FX outputs, like the stock reverb</li>
+        <li>FXBD and REVF have no effect on the spring</li>
+      </ul></div>
+      <div class="fc"><h3>Dual-Revox tape loop <small>page DLYT, after DELL</small></h3><ul>
+        <li><strong>STCK</strong> keeps the stock delays, <strong>RVOX</strong> switches to the tape loop</li>
+        <li><strong>TIME:</strong> loop length 1.5 to about 20 s. Moving it varispeeds the tape, bending pitch while the length glides</li>
+        <li><strong>FEEDBACK:</strong> about −6 dB a pass at half; at the top a loop holds for minutes</li>
+        <li>Each pass adds saturation, treble loss, low cut, hiss, wow and flutter</li>
+        <li>Left: the loop. Right: a second read 11 ms later with its own flutter</li>
+        <li>Silent for about 40 ms when first switched on while the tape is cleared</li>
+      </ul></div>
+      <div class="fc"><h3>Under the hood <small>both modes</small></h3><ul>
+        <li>Each mode uses one spare byte of the 144-byte patch record</li>
+        <li>Memory comes from the firmware’s own SDRAM heap: about 18 KB for the spring, about 1.9 MB of tape (falls back to 10 or 5 s if short)</li>
+        <li>If no memory can be had, the stock effect plays instead</li>
+        <li>About 10 % of the processor for the spring, far less for the tape loop</li>
+      </ul></div>
+    </div>
+  </div>
+</section>
+<script>
+// SYNTRX II 1.05 patcher core: SysEx codec, build, checks. No DOM.
+const SX = (() => {
+  const BASE = 0x6000C000, STOCK_LEN = 100508, STOCK_CRC = 4107546192;
+  const BLOB_AT = 0x600248a0;
+  const BLOB_B64 = 'A0uT+MswC7kCSxhHAPAsuAAQACCp5wBgA0uT+MswC7kCSxhHAPAguAAQACDd4gBgBEuT+MowC7kDSxhHAksA8Bu7AL8AEAAg4d8AYARLk/jKMAu5A0sYRwJLAPANuwC/ABAAILHeAGAt6fBP3/iUgA9GBkYVRtj4+BAt7RCLg7AAKQDwZoIB9YBMAfWOQE/wAFOf7Rhq3+0YarP4cCCz+NQwErIbsgfuECoH7pA6uO7Hevju53o37gZ6d+6GeifuJnpn7qZ6te7AevHuEPpL1Z/tCtr17sB68e4Q+lPUt+4AevTux3rx7hD6QPOegt/tBNpK4AAAAEeAAIA3AADIQ3oUbj8AdgEgAGBRRTMzsz4AAAA4bxIDOlK4fj+amRk/MzMzPz0K1z5SuB4/ClMBN1K4Hr8JwUo9/8qjPxfByj2GjPQ+4XoUv+F6FD/NzAw/7FE4PgjlPB4mtBc+AP7/RqRwfT+kcH2/9+4AarTu5nrx7hD6QPNggvXuwHof7R7a8e4Q+qvVX+0f2gz14WOqCIDtANrD7QDaAPBVggzy1GOn8QQIT/AACgH1wGmT7QB6DPL8Ywjrggtf7Sv6k+0AKgzyBHMf7S260+0AOgz12WMf7S/6k+0AWgzyzGNf7THq0+0ACgz12mMf7TPq0+0AKgz132Nf7TWq0+0ASgz12GNf7Tdqk+0AOgzyxGMBkpPtAEoM9d1j0+0Aigzy7GPT7QDKDPXeY5PtAIoM8vRjk+0Aygz122OT7QAKDPLcY9PtAJoM9dxjk+0AGgzy5GPT7QC6AfXMY7b5AiDw7kV6Pe5CWgzy/GAG7hAqfe7jWgzyBHK47sZqpe4LKh/tVFrl7os6dO6FSibuL1q37gBqde5neoDtACr07sZKwu0AOgz12WAM8sxi4O6PevHuEPqA7QBaDPXaYKi/dO7GSrbuAGrw7mcKd+7ievTuxkrC7QAKDPXfYufurirx7hD68e4AemTup3rA7QAqYu6OGsLtAEpA8XCBt+4Aanfuxnr27gBa3PgMB7fuCGoM9dhuDPLEZWfupVqw7kaap+7lmvDuQlpn7ol6sO4ImufuiVq/7gia/e7lehfukCr47ud6ghp17udawvMLAlQeAvXYcsTzCwQB64ICBPXYdNLtAHoB64QElO0AqjruZ6rl7op6d+7Deqfuqjpz7kR6ju0AOqfuqkq07slKhe0ASvHuEPpA8QyB8e5jWtz4EFdx7qVaH+2cmgHrhQIJ64UEsO5latLtAHqWRhgyp+6mapRC5u4Jeo7tAGrw7mda79EBNUIcAPXYdB/tqJoGLcLzCwIB64QAH+2qqii/ACXM+BBXwO0Aegzy3GDM+AwnDPXbYoDtAAoM9dxgwu0Aegzy5GJf7bR6gu0AGgzy7GIg7idqaO6neqXuiWqp7olqX+26mqHuCmqr7ulqX+28uubuCXqA7QBqDPXdYMLtAIoM8vRigO0Aagz13mCC7QCKSkbs7ol66O4Keh/tx6qw7meaX+3IemPup3qs7mma9e4Ammfuh3rh7ql6gO0AmhhGku0AetDtABqn7qt64uwBepNC8O5HeuHuinrg7AF679Hw7kkaH+3Xqh/t13r/7gia5+6KGjfuh3px7qF69O7pevHuEPp/1PfuCBr07uF68e4Q+gDzgYBn7qcaX+3jmmfu4Rrh7ql6X+3lGmfuoRr97uEaEe6QKl/t6Br07uF6kLJA6gJA8e4Q+oDyiYBf7ewa9O5hevHuEPqYv0/wAQpI+AQPw0Xw7mjKBvEEBrDuSMrw7kCa8O5BulbQsO5GGrDuZQqw7kmK8O5GioHm2Pj8QAAsWtE8S0TyNHCYR0IeA0YDMk/YHzNE8hRwI/AfAxhEGUZD+ARLmEL70QH1gEwySgH1jkAySwzy/GQCYCJgDPXhYhNgDPIEchNgLUvD+PgQcuW07sZK8e4Q+hrcZO4Eep/tKWrw7kRaZO5neufuhlpj7qVa4+YkSE/wAQqn57DuCGp27md6juZv8IAgT/ABCp3n8O5jWtLmAZoM8tRsUx6M7QB6R/gjAFBGA7C97BCLvejwjwEjyPj8MCpGOUYwRhNLA7C97BCLvejwTxhHT/ABCnznn+0Pet/tD9rn7ofaqOXf7Q1qn+0N2qfuJtpG5ZJG2ecAv/GMAWAAAJZEmpkZPwB2ASAmtBc+AYABgKnnAGDhehQ/MzOzPgBgOEUAAMhDLenwT3dPBUaIRpFG1/gAQS3tEIuBsAAsAPCBgGNolO0GeqBtT/AAUZ/tb2rf7W9qsfhwILH41BASsgfukCoKsvju53oK7pAq+O7qqnfuhnp67oaqZ+6memrupqr17sB68e4Q+knVn+1iyvXuwKrx7hD6UdT37gB69O5nqvHuEPp3/qqqtO5MesTtCKrx7hD6SL+w7kfKhO0FyiixACKE7QTKxO0HqqJl4mhP6pkJmkJe0psaIWiz9QBflL/QGAL1AFAB60IDAetAAgAhI/gCG5pC+9HgYLnxAA8I0KjxBAgAIwjriQlI+AQ/wUX70QAgAbC97BCLvejwj/fuAGr07uZ68e4Q+kDzaIP17sCqn+05yvHuEPqt1d/tN6qy5x5G1/gEMdO53/jwoEv2gDczTNr4ADAK8QQKB/sD+wvy7kBAAKBHQx4BRgMzQPIcgyxLU0Xt0SNLASLD+AQhSkZBRihGM0YBsL3sEIu96PBPGEe58QAPu9Co8QQO9u4AarfuAErU7Qwqse4AGpTtEqq37ggq1O0QmtTtERqsRpTtE5oO64kK1O0UigAglO0O+pTtD7qU7Q2KlO0ECtTtBwqU7Qk61O0KOpTtC1oiaN/tDbqf7Q3q3+0N2p/tDdrf7Q3KOuIAvwB2ASAAAABHgACANwCgjEcAYGpJAAAAAPGMAWB8VwJgAAAAOG8SgzoXt1E5Kz1AN5qZGT9wVwJgKKAJOcBLFjcUGhs5AAAgQgAABETKVEE8MzOTP83MTD9SuF4/2/l+P1K4Hj/07mZ68e4Q+nb+p3oz7g06MO4nCl/tEXo67uB6c+6nOl/tE3q07sQ6hO0ECjXuJ1pf7RZ65+4tCvHuEPr07sQ6cu6nKqi/M+5EOvHuEPq07sRaxO0HCmPuAXqE7Qk6qL9z7sQ68e4Q+vTuxCrE7Qo6qL817kRa8e4Q+rTu5jqE7QtaqL9y7sQq8e4Q+kDxGoJ37sR6J+6marDuQnr07uY6p+7GevHuEPpn7od6su4Memfuh3oj7oF6QPH/gTfuRHpn7iZasO5CarTu5lqn7mVq8e4Q+ifuBnqw7mdqp+4saiXuAXpA8d+BN+5EemfuJkrw7kJa9O7mKufuZFrx7hD6J+4levLuAlqn7iVqIu6BekDxxIE37kR69u4IWmfuJkq07uVa8O5CWvHuEPrn7mRaZ+4lWuXurHr+7ghasO5nevXuAHpYv/DuZXp37oV69O7memfugfrx7hD6QPGpgX/uxPpv7qZaX+1iSvDuQnqnaHDuJErv7uV6Nu4kam/up/oH7pB6+O5nWvLuAno17sZqr+6nerXuwGrx7hD6BdUH7pA6+O5nejbuJ2r87sZ6F+6QGvjuZ3qZQjbuZ2oov8kaTRwy+REQnUIH7pAaNL8C60UFFUb47ud6tfkAEA/ukBr47u/6f+7n+ubuL3of7YNqdO6GSnTuh0pn7qt6de7kWvXuwFrx7hD6BdUH7hA6uO5HenXuh1q87uV6d+7KShfuEBq47kd6mUJ17sdaH+2Seii/yRqk7oeqte4Aek0cMvkREPbuCEqdQgbuEBo0vwLrRQUVRiruB3q1+QAQuO7GanfuJ3p37ul65+6kmgfukBr47ud6d+7GeqXup2qm7it6H+2majfuSXqn7iSaH+2oennuaHrn7qSKee7heufupBpg7qF67u6HerjuCHpn7oZ69O7HevHuEPoA8e2AsO4IevTux3rx7hD6APMugbPuC3qy7gJq8O5HSifuhmqn7qd65+6GSmfuh3rH7qRaX+2/emXup1o17s/6H+3Bel/twXphbavuB/qrTatOn+2segX7AWaf7atqfRzf+OiyR/b/cWZlf+5ISp1CKL8AJbDuT7qk7qeKBO6Qavru4Erw7kh65O6HevfuBEoh7qR6Z+6Gev3u53oX7pA6aO6kev/uCEpbRbi/W0a07uR6i0KovwtG8e4Q+huyIvgXMKVgX9S07sJ68e4Q+gDzwYBn7gfqn+2N+vTu5Hpn7m7q8e4Q+q7uj3on7gZqve7GahbuEBqJsgDxwID07sJ68e4Q+kDzk4D37gB63/hAsp/tf2pB6gsBtO7GevHuEPp62t/tfEq07uR68e4Q+nPZ9O7GevHuEPpu2vTuZHrx7hD6mL8BIE74BB/yRQzxBAwm0LDuZfpjaHzuQHq8+QIQvu4Aeg7ukBpn7o56+O7u6vTux3pu7qvq8e4Q+n/15K3w7kd65uX07uR68e4Q+kXVYUkBIAzxBAxO+AQf8kXY0Qnx/zlmZcTtDCqE7RKqxO0QmsTtERqE7ROaxO0UisTtDlqE7Q+6hO0NiiL4FzClYEj4KRABsL3sEIu96PCP3+1PWivn8O4IWjXux3o45vDuCFo17sd6Hebw7gh6d+7v+lPmsO4IajbuR3r95bDuCHp37md64uVCSQEglOf07sJ68e4Q+vfcv+4AekjyAQEn7qdq3+02Sifuxmrm7iR6n+0yaifuhmq97sZqFu4Quk/qC0td5/Tu5Hrx7hD6C9T07sJ68e4Q+kXdb/CAIQEgauff7Sxa4uYsSQEgZOf/7gB63/jQsETnHzEAIiHwHwEMRgHxYAAB8VwDQfgEK4tC+9EiSgv1lmPf7SJ6YmEH7hA6ImEgSrjuR3ogYAEg4mIeSjfuZ3pjYCJjHEqE7QZ6YmUbSqBlwvgAQSTk3+0aarfuCMqf7RlqZ+6maqfupsos7gbKOuS37gB6mecAvw1mGQBf8248gqj7OAD+/0YmtBc+pHB9P6Rwfb8BgAGAUrhevwGA/39SuF4//38BgACgjEcAAJZEUriePoXrET+R9EUlAHYBIAAAlEEAgDtHAYD//wAA/38AAAGAFAAAAAoAAAAFAAAA';
+  const BLOB_CRC = 3667369614;
+  const SYM = { rev_tape: 0x600248a0, rev_bbd: 0x600248b8, dly_tape: 0x600248d0, dly_bbd: 0x600248ec };
+  const HDR = [0xF0, 0x7D, 0x03, 0x01];
+  const OUT_CRC = { SR: 2941226761, S: 3812742009, R: 2309530274 };   // emulator-verified builds
+
+  const CRC_T = (() => { const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+    return t; })();
+  function crc32(u8) { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = CRC_T[(c ^ u8[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+
+  // 8-bit bytes <-> MSB-first bitstream of 7-bit SysEx bytes
+  function unpack(src, from, to) {
+    const out = []; let acc = 0, nb = 0;
+    for (let i = from; i < to; i++) { acc = ((acc << 7) | (src[i] & 0x7F)) & 0x7FFF; nb += 7; if (nb >= 8) { nb -= 8; out.push((acc >> nb) & 0xFF); } }
+    return out;
+  }
+  function pack(bytes, nOut) {
+    const out = new Uint8Array(nOut); let acc = 0, nb = 0, o = 0;
+    for (const b of bytes) { acc = ((acc << 8) | b) & 0x7FFF; nb += 8; while (nb >= 7 && o < nOut) { nb -= 7; out[o++] = (acc >> nb) & 0x7F; } }
+    if (o < nOut && nb > 0) out[o++] = (acc << (7 - nb)) & 0x7F;
+    return out;
+  }
+  const le3 = a => a[0] | (a[1] << 8) | (a[2] << 16);
+  const neg7 = (m, from, to) => { let s = 0; for (let i = from; i < to; i++) s += m[i]; return (-s) & 0x7F; };
+
+  function split(syx) {
+    const msgs = []; let i = 0;
+    while (i < syx.length) {
+      if (syx[i] !== 0xF0) throw new Error('not a SysEx file');
+      let j = i; while (j < syx.length && syx[j] !== 0xF7) j++;
+      if (j >= syx.length) throw new Error('file ends in the middle of a message');
+      msgs.push(syx.subarray(i, j + 1)); i = j + 1;
+    }
+    return msgs;
+  }
+
+  // -> image (Uint8Array, length from header); throws readable errors
+  function decode(syx) {
+    const msgs = split(syx);
+    const isFw = m => HDR.every((b, k) => m[k] === b);
+    if (msgs.length < 3 || !msgs.every(isFw)) throw new Error('not a SYNTRX II firmware file');
+    const h = msgs[0], f = msgs[msgs.length - 1];
+    if (h.length !== 16 || h[4] !== 0x7F || h[5] !== 0x01 || f[4] !== 0x7F || f[5] !== 0x02) throw new Error('not a SYNTRX II firmware file');
+    if (neg7(h, 6, 14) !== h[14]) throw new Error('the header is damaged');
+    const off = le3(unpack(h, 6, 10)), len = le3(unpack(h, 10, 14));
+    if (off !== 0xC000) throw new Error('unexpected load address');
+    const img = [];
+    for (let k = 1; k < msgs.length - 1; k++) {
+      const m = msgs[k];
+      if (m.length !== 128 || m[4] !== 0x7E) throw new Error('unexpected message ' + k);
+      if (neg7(m, 5, 126) !== m[126]) throw new Error('message ' + k + ' is damaged (checksum)');
+      if (le3(unpack(m, 6, 10)) !== img.length) throw new Error('message ' + k + ' is out of order');
+      const d = unpack(m, 14, 126); for (const b of d) img.push(b);
+    }
+    if (img.length < len) throw new Error('file is too short');
+    return new Uint8Array(img.slice(0, len));
+  }
+
+  function encode(img) {
+    const out = [];
+    const hb = [0x01, ...pack([0x00, 0xC0, 0x00], 4), ...pack([img.length & 0xFF, (img.length >> 8) & 0xFF, img.length >> 16], 4)];
+    out.push(...HDR, 0x7F, ...hb, neg7(hb, 1, hb.length), 0xF7);
+    const n = Math.ceil(img.length / 98), padded = new Uint8Array(n * 98); padded.set(img);
+    for (let k = 0; k < n; k++) {
+      const a = k * 98;
+      const body = [0x00, ...pack([a & 0xFF, (a >> 8) & 0xFF, a >> 16], 4), 0x31, 0, 0, 0, ...pack(padded.subarray(a, a + 98), 112)];
+      let s = 0; for (const b of body) s += b;
+      out.push(...HDR, 0x7E, ...body, (-s) & 0x7F, 0xF7);
+    }
+    out.push(...HDR, 0x7F, 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xF7);
+    return new Uint8Array(out);
+  }
+
+  function b64(s) { const bin = atob(s); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+
+  // opts: {spring: bool, revox: bool}; img: stock 1.05 image
+  function build(stock, opts) {
+    if (!opts.spring && !opts.revox) throw new Error('choose at least one mode');
+    if (stock.length !== STOCK_LEN || crc32(stock) !== STOCK_CRC) throw new Error('not the stock 1.05 firmware');
+    const blob = b64(BLOB_B64);
+    if (crc32(blob) !== BLOB_CRC) throw new Error('patch data is damaged');
+    const img = []; for (const b of stock) img.push(b);
+    const here = () => BASE + img.length;
+    const align = () => { while (img.length % 4) img.push(0); };
+    const rd32 = a => { const o = a - BASE; return (img[o] | (img[o + 1] << 8) | (img[o + 2] << 16) | (img[o + 3] << 24)) >>> 0; };
+    const wr32 = (a, v, expect) => { if (rd32(a) !== expect >>> 0) throw new Error('unexpected bytes at 0x' + a.toString(16)); const o = a - BASE; for (let k = 0; k < 4; k++) img[o + k] = (v >>> (8 * k)) & 0xFF; };
+    const pb = (a, oldB, newB) => { const o = a - BASE; oldB.forEach((b, k) => { if (img[o + k] !== b) throw new Error('unexpected bytes at 0x' + a.toString(16)); }); newB.forEach((b, k) => img[o + k] = b); };
+    const u32 = v => [v & 0xFF, (v >>> 8) & 0xFF, (v >>> 16) & 0xFF, v >>> 24];
+
+    while (here() < BLOB_AT) img.push(0);
+    for (const b of blob) img.push(b);
+    const str = s => { align(); const a = here(); for (const c of s) img.push(c.charCodeAt(0)); img.push(0); return a; };
+    const S = {};
+    for (const s of ['Reverb Type', 'REVT', 'HALL', 'SPRG', 'Delay Type', 'DLYT', 'STCK', 'RVOX']) S[s] = str(s);
+    const optTable = (z, o) => { align(); const a = here(); for (let i = 0; i < 256; i++) img.push(...u32(i === 0 ? z : o)); return a; };
+    const optRev = optTable(S.HALL, S.SPRG), optDly = optTable(S.STCK, S.RVOX);
+
+    const OLD = 0x600230a8, ESZ = 0x1c;
+    const entry = i => img.slice(OLD - BASE + i * ESZ, OLD - BASE + (i + 1) * ESZ);
+    const old = Array.from({ length: 21 }, (_, i) => entry(i));
+    const ofs = e => e[12] | (e[13] << 8);
+    if (ofs(old[0]) !== 0x4a || ofs(old[1]) !== 0x4b || ofs(old[2]) !== 0x4c) throw new Error('config menu not as expected');
+    const mk = (l, s, off, opt) => [1, S[l], S[s], off, 2, opt, 2].flatMap(u32);
+    const ents = [old[0], old[1]];
+    if (opts.spring) ents.push(mk('Reverb Type', 'REVT', 0x8f, optRev));
+    ents.push(old[2]);
+    if (opts.revox) ents.push(mk('Delay Type', 'DLYT', 0x8e, optDly));
+    ents.push(...old.slice(3));
+    align(); const tab = here(); for (const e of ents) img.push(...e);
+    const N = ents.length, end = N * ESZ;
+
+    wr32(0x6001674c, tab, OLD); wr32(0x60016848, tab, OLD);
+    const addEnc = { 0x268: [0x05, 0xf5, 0x1a, 0x78], 0x284: [0x05, 0xf5, 0x21, 0x78] }[end];
+    pb(0x600165a8, [0x05, 0xf5, 0x13, 0x78], addEnc);
+    pb(0x600167f2, [0x14, 0x2d], [N - 1, 0x2d]);
+    pb(0x600167f6, [0x14, 0x25], [N - 1, 0x25]);
+    const FX = 0x6001ef1c;
+    if (opts.spring) { wr32(FX + 8, SYM.rev_tape | 1, 0x6000e7a9); wr32(FX + 16, SYM.rev_bbd | 1, 0x6000e2dd); }
+    if (opts.revox) { wr32(FX + 4, SYM.dly_tape | 1, 0x6000dfe1); wr32(FX + 12, SYM.dly_bbd | 1, 0x6000deb1); }
+    wr32(0x6000c500, 0x20017708, 0x200176f4);
+    const out = new Uint8Array(img);
+    const key = (opts.spring ? 'S' : '') + (opts.revox ? 'R' : '');
+    if (crc32(out) !== OUT_CRC[key]) throw new Error('the built image failed its check');
+    return out;
+  }
+
+  // classify a file: {state: 'stock'|'patched'|'other', image}
+  function identify(syx) {
+    const image = decode(syx);
+    if (image.length === STOCK_LEN && crc32(image) === STOCK_CRC) return { state: 'stock', image };
+    if (image.length > STOCK_LEN && crc32(image.subarray(BLOB_AT - BASE, BLOB_AT - BASE + 3804)) === BLOB_CRC) return { state: 'patched', image };
+    return { state: 'other', image };
+  }
+
+  return { decode, encode, build, identify, crc32 };
+})();
+if (typeof module !== 'undefined') module.exports = SX;
+</script>
+<script>
+{
+  const $ = id => document.getElementById(id);
+  let stock = null, built = null, fname = '';
+
+  // 16x16 LED matrix
+  const mx = $('mx');
+  mx.innerHTML = '<i></i>'.repeat(256);
+  const dots = [...mx.children];
+  const G = {
+    idle: ['................','.#............#.','................','...#........#...','................','.....#....#.....','................','.......##.......','.......##.......','................','.....#....#.....','................','...#........#...','................','.#............#.','................'],
+    ok: ['................','................','..............#.','.............##.','............##..','...........##...','..........##....','.##......##.....','..##....##......','...##..##.......','....####........','.....##.........','................','................','................','................'],
+    bad: ['................','................','..##........##..','...##......##...','....##....##.....','.....##..##.....','......####......','.......##.......','......####......','.....##..##.....','....##....##....','...##......##...','..##........##..','................','................','................'],
+    done: ['................','.......##.......','.......##.......','.......##.......','.......##.......','.......##.......','...#...##...#...','....#..##..#....','.....#.##.#.....','......####......','.......##.......','................','..############..','..############..','................','................']
+  };
+  function show(name, dimRest) {
+    G[name].forEach((row, r) => [...row].forEach((c, k) => { dots[r * 16 + k].className = c === '#' ? 'on' : (dimRest ? 'dim' : ''); }));
+  }
+  function status(a, b) { $('st1').textContent = a; $('st2').textContent = b; }
+  async function progress() {
+    for (let r = 15; r >= 0; r--) {
+      for (let k = 0; k < 16; k++) dots[r * 16 + k].className = 'on';
+      await new Promise(res => requestAnimationFrame(res));
+    }
+  }
+
+  function opts() { return { spring: $('optS').checked, revox: $('optR').checked }; }
+  function msg(t, bad) { $('msg').textContent = t; $('msg').className = bad ? 'bad' : ''; }
+  function reset() { built = null; $('save').hidden = true; $('links').hidden = true; $('links').replaceChildren(); }
+  function refresh() {
+    const o = opts();
+    $('go').disabled = !stock || (!o.spring && !o.revox) || !!built;
+    if (stock && !o.spring && !o.revox) msg('Choose at least one mode.', true);
+  }
+
+  async function take(f) {
+    reset(); stock = null;
+    try {
+      const r = SX.identify(new Uint8Array(await f.arrayBuffer()));
+      if (r.state === 'stock') { stock = r.image; fname = f.name; show('ok'); status('Stock 1.05 found', '100,508 bytes'); msg(`${f.name}: stock 1.05 firmware, checked. Pick the modes and build.`); }
+      else if (r.state === 'patched') { show('bad'); status('Already patched', 'use the original'); msg(`${f.name} is already a patched build. Load the original syntrx2_105.syx.`, true); }
+      else { show('bad'); status('Not the 1.05 file', 'unknown version'); msg(`${f.name} is a SYNTRX II update, but not the stock 1.05 one. Only 1.05 can be patched.`, true); }
+    } catch (e) {
+      show('bad'); status('Unreadable file', ''); msg(`${f.name}: ${e.message}.`, true);
+    }
+    refresh();
+  }
+
+  $('file').addEventListener('change', e => { if (e.target.files[0]) take(e.target.files[0]); e.target.value = ''; });
+  const top = $('top');
+  for (const ev of ['dragenter', 'dragover']) top.addEventListener(ev, e => { e.preventDefault(); top.classList.add('over'); });
+  for (const ev of ['dragleave', 'drop']) top.addEventListener(ev, e => { e.preventDefault(); top.classList.remove('over'); });
+  top.addEventListener('drop', e => { if (e.dataTransfer.files[0]) take(e.dataTransfer.files[0]); });
+  for (const ev of ['dragover', 'drop']) document.addEventListener(ev, e => e.preventDefault());
+  for (const id of ['optS', 'optR']) $(id).addEventListener('change', () => { if (built) { reset(); show('ok'); status('Stock 1.05 found', 'modes changed'); msg('Modes changed. Build again.'); } refresh(); });
+
+  const outName = () => { const o = opts(); return 'syntrx2_105' + (o.spring ? '_spring' : '') + (o.revox ? '_revox' : '') + '.syx'; };
+
+  $('go').addEventListener('click', async () => {
+    try {
+      $('go').disabled = true;
+      await progress();
+      built = SX.encode(SX.build(stock, opts()));
+      const back = SX.identify(built);
+      if (back.state !== 'patched') throw new Error('the built file did not read back correctly');
+      show('done', true); status('Built and checked', `${built.length.toLocaleString()} bytes`);
+      const dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null;
+      if (dl) { $('save').hidden = false; $('save').textContent = 'Save ' + outName(); msg('Built and checked. Save the file, then send it as described below.'); }
+      else if (window.claude && window.claude.use) { msg('Built and checked, but saving is not available in this view. Open the page on claude.ai in a browser.', true); }
+      else {
+        const a = document.createElement('a');
+        a.className = 'btn'; a.download = outName(); a.textContent = 'Save ' + outName();
+        a.href = URL.createObjectURL(new Blob([built], { type: 'application/octet-stream' }));
+        $('links').replaceChildren(a); $('links').hidden = false;
+        msg('Built and checked.');
+      }
+    } catch (e) {
+      built = null; show('bad'); status('Build failed', ''); msg(e.message, true); refresh();
+    }
+  });
+
+  $('save').addEventListener('click', async () => {
+    try {
+      const dl = await window.claude.use('downloads');
+      await dl.save({ filename: outName(), data: new Blob([built], { type: 'application/octet-stream' }) });
+      msg('Saved. Send it to the SYNTRX II as described below.');
+    } catch (e) {
+      msg(e && e.code === 'declined' ? 'Save cancelled.' : 'Could not save: ' + (e && (e.message || e.code)), true);
+    }
+  });
+
+  show('idle'); refresh();
+}
+</script>
+</body>
+</html>
